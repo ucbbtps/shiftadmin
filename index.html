@@ -67,8 +67,8 @@ function toast(m){const t=$('#toast');t.textContent=m;t.style.display='block';cl
 async function rpc(fn,a){if(API_URL.includes('YOUR-PROJECT')||API_KEY.includes('YOUR-ANON'))return{error:'Set API_URL and API_KEY at the top of index.html, then upload it again.'};try{const r=await fetch(`${API_URL}/rest/v1/rpc/${fn}`,{method:'POST',headers:{apikey:API_KEY,Authorization:'Bearer '+API_KEY,'Content-Type':'application/json'},body:JSON.stringify(a)});const j=await r.json();return r.ok?j:{error:j.message||'Request failed'}}catch(e){return{error:'Could not reach '+API_URL+'. Check that API_URL is correct and the project is not paused.'}}}
 const cr=()=>({p_code:me.code,p_pin:me.pin});
 
-const MENU=[['reg','Register','\u{1F4CB}','Attendance register'],['ch','CH register','\u{1F381}','CH credits and GH requests'],['bal','Balances','\u2696\uFE0F','Leave balances'],['sm','Summary','\u{1F4CA}','Counts per employee'],['emps','Employees','\u{1F465}','Add and edit employees'],['hol','Holidays','\u{1F389}','GH and RH list'],['lv','Leaves','\u{1F334}','Limits and leaves calendar'],['off','Office','\u{1F3E2}','Location and radius'],['app','App update','\u{1F4F2}','Make users install the latest app']];
-const MENUALL=()=>MENU.concat(window.Native?[]:[['mine','My check-in','\u2705','Mark your own attendance']]);
+const MENU=[['reg','Register','\u{1F4CB}','Attendance register'],['ch','CH register','\u{1F381}','CH credits and GH requests'],['bal','Balances','\u2696\uFE0F','Leave balances'],['sm','Summary','\u{1F4CA}','Counts per employee'],['emps','Employees','\u{1F465}','Add and edit employees'],['hol','Holidays','\u{1F389}','GH and RH list'],['lv','Leaves','\u{1F334}','Limits and leaves calendar'],['le','Leave entry','\u{1F4DD}','Mark leave for a range of dates'],['app','App update','\u{1F4F2}','Make users install the latest app']];
+const MENUALL=()=>MENU;
 function head(){if(!me)return '<h1>Shift Admin</h1>';
  const top=window.Native?'':'<div class="bar"><h1 style="flex:2">Shift Admin</h1><button id="lo">Log out</button></div>';
  const m=me.admin&&tab!=='menu'?MENUALL().find(x=>x[0]===tab):null;
@@ -190,6 +190,19 @@ function lvDraw(){const r=LD,cap={},staff={};r.cap.forEach(c=>{cap[c.cat]=c.cap;
  $('#cs').onclick=async()=>{const o={};CATS.forEach(c=>o[c]=String($('#cap_'+c).value||'0'));const x=await rpc('admin_leave_caps',{...cr(),p_caps:o});if(x.error)return toast(x.error);toast('Limits saved');lv()};
  $('#app').onclick=async e=>{const d=e.target.closest('[data-ld]');if(d){lsel=d.dataset.ld;lvDraw();return}const id=e.target.dataset.lx;if(!id)return;if(armed!==id){armed=id;lvDraw();return}armed='';const x=await rpc('admin_leave_del',{...cr(),p_id:id});if(x.error)toast(x.error);lv()}}
 
+const LTYPES=[['CL','Casual leave (CL)'],['RH','Restricted holiday (RH)'],['EL','Earned leave (EL)'],['CML','Commuted leave (CML)'],['HPL','Half pay leave (HPL)'],['CH','Compensatory holiday (CH)'],['UJP','UJP'],['A','Absent (A)'],['P','Present (undo leave)']];
+let leS={e:'',s:'CL',f:'',t:'',o:false};
+async function le(){if(!await load())return;if(!leS.f){leS.f=D.today;leS.t=D.today}
+ out(`<div class="card"><h2>Leave entry</h2><p class="mu">Everyone is present by default from 1 December. Mark an employee on leave, or absent, for a range of dates. The register rules apply: a CH needs an available CH, and RH is limited to 2 a year. Off shift days are skipped unless you tick the box. To undo, choose Present for the same dates. Employees are not sent a notification for entries made here.</p>
+ <div class="bar"><select id="le1"><option value="">Select employee</option>${D.emps.filter(e=>e.active).map(e=>`<option value="${e.id}" ${leS.e===e.id?'selected':''}>${esc(e.name)} (${esc(e.code)})</option>`).join('')}</select></div>
+ <div class="bar"><select id="le2">${LTYPES.map(x=>`<option value="${x[0]}" ${leS.s===x[0]?'selected':''}>${x[1]}</option>`).join('')}</select></div>
+ <div class="bar"><label class="mu">From <input type="date" id="le3" value="${leS.f}"></label><label class="mu">To <input type="date" id="le4" value="${leS.t}"></label></div>
+ <div class="bar"><label class="mu"><input type="checkbox" id="le5" ${leS.o?'checked':''}> Include Off shift days</label></div>
+ <button class="pri" id="le6">${armed==='le'?'Tap again to confirm':'Apply'}</button></div>`);
+ const rd=()=>{leS.e=$('#le1').value;leS.s=$('#le2').value;leS.f=$('#le3').value;leS.t=$('#le4').value;leS.o=$('#le5').checked};
+ ['le1','le2','le3','le4','le5'].forEach(i=>$('#'+i).onchange=()=>{rd();armed=''});
+ $('#le6').onclick=async()=>{rd();if(!leS.e)return toast('Select an employee');if(!leS.f||!leS.t)return toast('Choose the dates');if(armed!=='le'){armed='le';le();return}armed='';const r=await rpc('admin_leave_range',{...cr(),p_emp:leS.e,p_from:leS.f,p_to:leS.t,p_status:leS.s,p_incl_off:leS.o});if(r.error)return toast(r.error);toast(r.n+' day(s) updated'+(r.skipped?', '+r.skipped+' Off day(s) skipped':''));le()}}
+
 async function appu(){const r=await rpc('app_latest',{});
  out(`<div class="card"><h2>App update</h2><p class="mu">When you save a version number here, every user must install that version before they can log in. Upload the new APK first, check that the link downloads, then save. The version number of a GitHub build is its run number (for example #12 is 12). Save 0 to remove the requirement.</p>${r&&r.code?`<p>Required now: version <b>${esc(r.name||'')}</b> (number ${r.code})</p>`:'<p class="mu">No update is required at the moment.</p>'}
  <div class="bar"><label class="mu">Version number <input type="number" id="av" min="0" value="${r&&r.code||''}" style="width:90px"></label><label class="mu">Version name <input id="an" value="${esc(r&&r.name||'')}" placeholder="1.0.12" style="width:110px"></label></div>
@@ -235,6 +248,6 @@ async function sm(){if(!await load())return;const Y=+ym.slice(0,4),M=+ym.slice(5
  $('#ym').onchange=e=>{if(e.target.value){ym=e.target.value;sm()}};$('#sp').onchange=e=>{sp=e.target.value;sm()}}
 
 function applyTheme(){if(!window.Native)return;document.body.classList.add('nat');try{const t=JSON.parse(Native.theme()),r=document.documentElement;r.dataset.theme=t.dark?'dark':'light';['bg','card','tx','mu','bd','ac'].forEach(k=>r.style.setProperty('--'+k,t[k]))}catch(e){}}
-function render(){applyTheme();stopWatch();$('#app').onclick=null;$('#app').onchange=null;rm='';if(!me)return loginView();if(!me.admin)tab='mine';else if(window.Native&&tab==='mine')tab='menu';({menu,reg,ch:chv,bal,sm,emps,hol,lv,off,app:appu,mine})[tab]()}
+function render(){applyTheme();stopWatch();$('#app').onclick=null;$('#app').onchange=null;rm='';if(!me)return loginView();if(!me.admin)tab='mine';else if(window.Native&&tab==='mine')tab='menu';({menu,reg,ch:chv,bal,sm,emps,hol,lv,le,off,app:appu,mine})[tab]()}
 (async()=>{if(!me&&window.Native){try{const c=JSON.parse(Native.creds()),r=await rpc('login',{p_code:c.code,p_pin:c.pin});if(!r.error){me={code:r.code,pin:c.pin,name:r.name,admin:r.admin};sessionStorage.setItem('sa',JSON.stringify(me));tab=me.admin?'menu':'mine'}else if(/Invalid code/.test(r.error)){Native.logout();return}else{$('#app').innerHTML='<p class="err" style="padding:16px">'+esc(r.error)+'</p>';return}}catch(e){}}render()})();
 </script></body></html>
