@@ -67,7 +67,7 @@ function toast(m){const t=$('#toast');t.textContent=m;t.style.display='block';cl
 async function rpc(fn,a){if(API_URL.includes('YOUR-PROJECT')||API_KEY.includes('YOUR-ANON'))return{error:'Set API_URL and API_KEY at the top of index.html, then upload it again.'};try{const r=await fetch(`${API_URL}/rest/v1/rpc/${fn}`,{method:'POST',headers:{apikey:API_KEY,Authorization:'Bearer '+API_KEY,'Content-Type':'application/json'},body:JSON.stringify(a)});const j=await r.json();return r.ok?j:{error:j.message||'Request failed'}}catch(e){return{error:'Could not reach '+API_URL+'. Check that API_URL is correct and the project is not paused.'}}}
 const cr=()=>({p_code:me.code,p_pin:me.pin});
 
-const MENU=[['reg','Register','\u{1F4CB}','Attendance register'],['ch','CH register','\u{1F381}','CH credits and GH requests'],['bal','Balances','\u2696\uFE0F','Leave balances'],['sm','Summary','\u{1F4CA}','Counts per employee'],['emps','Employees','\u{1F465}','Add and edit employees'],['hol','Holidays','\u{1F389}','GH and RH list'],['gr','Groups','\u{1F5C2}\uFE0F','Create groups and set up joining'],['lv','Leaves','\u{1F334}','Limits and leaves calendar'],['le','Leave entry','\u{1F4DD}','Mark leave for a range of dates'],['app','App update','\u{1F4F2}','Make users install the latest app']];
+const MENU=[['reg','Register','\u{1F4CB}','Attendance register'],['ch','CH register','\u{1F381}','CH credits and GH requests'],['bal','Balances','\u2696\uFE0F','Leave balances'],['sm','Summary','\u{1F4CA}','Counts per employee'],['emps','Employees','\u{1F465}','Add and edit employees'],['hol','Holidays','\u{1F389}','GH and RH list'],['gr','Groups','\u{1F5C2}\uFE0F','Create groups and set up joining'],['lv','Leaves','\u{1F334}','Limits and leaves calendar'],['le','Leave entry','\u{1F4DD}','Mark leave for a range of dates'],['wa','Work allocation','\u{1F9F0}','Areas and monthly allocation'],['app','App update','\u{1F4F2}','Make users install the latest app']];
 const MENUALL=()=>MENU.filter(m=>me&&me.master||!['hol','app','gr'].includes(m[0]));
 async function scope(){if(me&&me.admin){const sc=await rpc('my_scope',{p_code:me.code,p_pin:me.pin});if(!sc.error){me.master=sc.master;me.agrp=sc.admin_grp;me.grp=sc.grp;sessionStorage.setItem('sa',JSON.stringify(me))}}}
 const groupsOf=()=>(D&&D.groups)?D.groups:[...new Set((D?D.emps:[]).map(e=>e.grp||'').filter(Boolean))].sort();
@@ -312,6 +312,51 @@ async function sm(){if(!await load())return;const Y=+ym.slice(0,4),M=+ym.slice(5
  $('#ym').onchange=e=>{if(e.target.value){ym=e.target.value;sm()}};$('#sp').onchange=e=>{sp=e.target.value;sm()};sbind(sm)}
 
 function applyTheme(){if(!window.Native)return;document.body.classList.add('nat');try{const t=JSON.parse(Native.theme()),r=document.documentElement;r.dataset.theme=t.dark?'dark':'light';['bg','card','tx','mu','bd','ac'].forEach(k=>r.style.setProperty('--'+k,t[k]))}catch(e){}}
-function render(){applyTheme();stopWatch();$('#app').onclick=null;$('#app').onchange=null;rm='';if(!me)return loginView();if(!me.admin)tab='mine';else if(window.Native&&tab==='mine')tab='menu';({menu,reg,ch:chv,bal,sm,emps,hol,gr,lv,le,off,app:appu,mine})[tab]()}
+let WAm='',WAd=null,WAmap={},WAg='';
+const waFmt=d=>d.slice(8)+'/'+d.slice(5,7);
+async function wa(){
+ const d=await rpc('admin_wa_get',{...cr(),p_month:WAm});
+ if(d.error){out(`<p class="err">${esc(d.error)}</p>`);return}
+ WAd=d;WAm=d.month;
+ const gs=[...new Set(d.emps.map(x=>x.grp||''))].sort();
+ if(!gs.includes(WAg))WAg=gs[0]||'';
+ WAmap={};d.alloc.forEach(a=>WAmap[a.emp]=a.area);
+ waDraw()}
+function waDraw(){
+ const sy=window.scrollY,d=WAd,gs=[...new Set(d.emps.map(x=>x.grp||''))].sort(),es=d.emps.filter(x=>(x.grp||'')===WAg),ids=new Set(es.map(x=>x.id));
+ const RE=d.re.filter(r=>ids.has(r.emp)),nm=id=>(d.emps.find(x=>x.id===id)||{}).name||'';
+ const tempOf=id=>RE.find(r=>r.emp===id&&r.from<=d.today&&r.to>=d.today);
+ const eom=new Date(+d.today.slice(0,4),+d.today.slice(5,7),0),mx=d.today.slice(0,7)+'-'+String(eom.getDate()).padStart(2,'0');
+ let h=`<div class="card"><div class="bar"><label class="mu" style="flex:1">Month <input type="month" id="wm" value="${WAm}" min="${d.today.slice(0,7)}"></label>${d.master?`<select id="wg" style="flex:1">${gs.map(g=>`<option value="${esc(g)}" ${g===WAg?'selected':''}>${esc(g||'No group')}</option>`).join('')}</select>`:`<b style="flex:1">${esc(WAg||'Your group')}</b>`}</div><p class="mu">Choose the employees of each area, then save. Every employee in the list is notified. The list of areas is set by the master admin.</p></div>`;
+ if(!d.areas.length)h+=`<div class="card"><p class="mu">No areas have been set up yet.${d.master?' Add them at the bottom of this page.':' Ask the master admin to add the areas.'}</p></div>`;
+ d.areas.forEach(a=>{const mem=es.filter(x=>WAmap[x.id]===a);
+  h+=`<div class="card"><div class="bar"><b style="flex:1;min-width:0">${esc(a)} (${mem.length})</b><button data-wsel="${esc(a)}" style="flex:0 0 auto">Select employees</button></div>`+(mem.map(x=>{const t=tempOf(x.id);return `<div class="row"><span>${esc(x.name)}<div class="mu">${esc(x.designation||'')}</div></span><span class="mu" style="text-align:right">${t?'Temporarily in '+esc(t.area)+'<br>'+waFmt(t.from)+' to '+waFmt(t.to):''}</span></div>`}).join('')||'<p class="mu">Nobody selected.</p>')+`</div>`});
+ const un=es.filter(x=>!WAmap[x.id]);
+ if(es.length)h+=`<div class="card"><b>No area yet (${un.length})</b>${un.map(x=>`<div class="row"><span>${esc(x.name)}<div class="mu">${esc(x.designation||'')}</div></span></div>`).join('')||'<p class="mu">Everyone has an area.</p>'}</div>`;
+ h+=`<button class="pri" id="wsv" style="width:100%;padding:14px;margin-bottom:12px">Save allocation for ${esc(WAm)} and notify</button>`;
+ h+=`<div class="card"><b>Temporary reallocation</b><p class="mu">Move an employee to another area for some dates of the present month. The employee is notified.</p><div class="bar"><select id="rle">${es.map(x=>`<option value="${x.id}">${esc(x.name)}</option>`).join('')}</select><select id="rla">${d.areas.map(a=>`<option>${esc(a)}</option>`).join('')}</select></div><div class="bar"><label class="mu">From <input type="date" id="rlf" value="${d.today}" min="${d.today}" max="${mx}"></label><label class="mu">To <input type="date" id="rlt" value="${d.today}" min="${d.today}" max="${mx}"></label></div><button class="pri" id="rls">Reallocate</button>`
+  +(RE.length?`<div style="margin-top:12px"><b>Temporary reallocations</b>${RE.map(r=>`<div class="row"><span>${esc(nm(r.emp))}<div class="mu">${esc(r.area)}: ${waFmt(r.from)} to ${waFmt(r.to)}</div></span><button data-rld="${r.id}">${armed===r.id?'Confirm':'Cancel'}</button></div>`).join('')}</div>`:'')+`</div>`;
+ if(d.master)h+=`<div class="card"><b>Areas</b><p class="mu">Only the master admin can add or remove areas. An area in use cannot be removed.</p>${d.areas.map(a=>`<div class="row"><span>${esc(a)}</span><button data-wda="${esc(a)}">${armed==='a'+a?'Confirm':'Remove'}</button></div>`).join('')}<div class="bar"><input id="wan" placeholder="New area name"><button id="waa" style="flex:0 0 auto">Add area</button></div></div>`;
+ out(h);window.scrollTo(0,sy);
+ $('#wm').onchange=e=>{if(e.target.value){WAm=e.target.value;armed='';wa()}};
+ if($('#wg'))$('#wg').onchange=e=>{WAg=e.target.value;waDraw()};
+ $('#wsv').onclick=waSave;
+ if($('#rls'))$('#rls').onclick=async()=>{const r=await rpc('admin_wa_realloc',{...cr(),p_emp:$('#rle').value,p_area:$('#rla').value,p_from:$('#rlf').value,p_to:$('#rlt').value});toast(r.error?r.error:'Reallocated. The employee is notified.');if(!r.error)wa()};
+ if($('#waa'))$('#waa').onclick=async()=>{const r=await rpc('admin_wa_area',{...cr(),p_name:$('#wan').value});toast(r.error?r.error:'Area added');if(!r.error)wa()};
+ $('#app').onclick=async e=>{
+  const s=e.target.dataset.wsel;if(s!==undefined){waPick(s);return}
+  const rd=e.target.dataset.rld;if(rd){if(armed!==rd){armed=rd;waDraw();return}armed='';const r=await rpc('admin_wa_realloc_del',{...cr(),p_id:rd});toast(r.error?r.error:'Cancelled. The employee is notified.');wa();return}
+  const da=e.target.dataset.wda;if(da!==undefined){const k='a'+da;if(armed!==k){armed=k;waDraw();return}armed='';const r=await rpc('admin_wa_area',{...cr(),p_name:da,p_del:true});toast(r.error?r.error:'Area removed');wa()}}}
+function waPick(area){const es=WAd.emps.filter(x=>(x.grp||'')===WAg),m=document.createElement('div');
+ m.style.cssText='position:fixed;left:0;right:0;top:0;bottom:0;background:rgba(0,0,0,.45);display:flex;align-items:flex-end;justify-content:center;z-index:20';
+ m.innerHTML=`<div class="card" style="width:100%;max-width:420px;max-height:80vh;overflow:auto;margin:0"><b>${esc(area)}</b><p class="mu">Tick the employees for this area. An employee ticked here is taken out of their other area.</p>${es.map(x=>`<label style="display:flex;gap:10px;padding:8px 0;align-items:center"><input type="checkbox" data-w="${x.id}" ${WAmap[x.id]===area?'checked':''}> <span>${esc(x.name)} <span class="mu">${WAmap[x.id]&&WAmap[x.id]!==area?'(now '+esc(WAmap[x.id])+')':''}</span></span></label>`).join('')||'<p class="mu">No employees in this group.</p>'}<div class="bar"><button class="pri" id="wok">Done</button><button id="wno">Cancel</button></div></div>`;
+ document.body.appendChild(m);
+ $('#wno').onclick=()=>m.remove();
+ $('#wok').onclick=()=>{m.querySelectorAll('input[data-w]').forEach(i=>{const id=i.dataset.w;if(i.checked)WAmap[id]=area;else if(WAmap[id]===area)delete WAmap[id]});m.remove();waDraw()}}
+async function waSave(){const es=WAd.emps.filter(x=>(x.grp||'')===WAg);
+ const r=await rpc('admin_wa_save',{...cr(),p_month:WAm,p_assign:es.map(x=>({emp:x.id,area:WAmap[x.id]||null}))});
+ toast(r.error?r.error:'Saved for '+r.saved+' employee(s). '+r.sent+' phone(s) notified.');if(!r.error)wa()}
+
+function render(){applyTheme();stopWatch();$('#app').onclick=null;$('#app').onchange=null;rm='';if(!me)return loginView();if(!me.admin)tab='mine';else if(window.Native&&tab==='mine')tab='menu';({menu,reg,ch:chv,bal,sm,emps,hol,gr,lv,le,off,app:appu,wa,mine})[tab]()}
 (async()=>{if(!me&&window.Native){try{const c=JSON.parse(Native.creds()),r=await rpc('login',{p_code:c.code,p_pin:c.pin});if(!r.error){me={code:r.code,pin:c.pin,name:r.name,admin:r.admin};sessionStorage.setItem('sa',JSON.stringify(me));tab=me.admin?'menu':'mine'}else if(/Invalid code/.test(r.error)){Native.logout();return}else{$('#app').innerHTML='<p class="err" style="padding:16px">'+esc(r.error)+'</p>';return}}catch(e){}}if(me&&me.admin&&me.master===undefined)await scope();render()})();
 </script></body></html>
